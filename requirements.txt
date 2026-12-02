@@ -1,0 +1,28 @@
+# Predictive Health Radar - Python dependencies
+# Tested layout: Python 3.10+.  PySpark also needs a Java runtime (JDK 17 recommended).
+#
+# Install with:  pip install -r requirements.txt
+#
+# Lower bounds only (no exact pins) because I could not test specific versions.
+# Once your demo runs on your machine, freeze what works with:
+#     pip freeze > requirements-lock.txt
+# and submit/keep that file for exact reproducibility.
+
+# Data handling
+pandas>=2.0
+requests>=2.31
+ucimlrepo>=0.0.7        # fetches the UCI Heart Disease dataset (ingest.py)
+
+# Data integration
+pyspark>=3.5            # integrate_spark.py (needs Java)
+
+# Modeling
+scikit-learn>=1.3       # HistGradientBoostingClassifier, metrics
+joblib>=1.3             # saves/loads the trained model
+
+# Vector search
+chromadb>=0.5           # persistent vector index
+sentence-transformers>=2.7   # all-MiniLM-L6-v2 embeddings (pulls in PyTorch)
+
+# App
+streamlit>=1.30

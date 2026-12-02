@@ -7,7 +7,7 @@ import pandas as pd
 import streamlit as st
 from sentence_transformers import SentenceTransformer
 
-from common import CHROMA_PATH, DB_PATH, describe
+from src.common import CHROMA_PATH, DB_PATH, describe
 
 st.set_page_config(page_title="Predictive Health Radar")
 st.title("Predictive Health Radar")

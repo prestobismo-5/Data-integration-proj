@@ -1,3 +1,5 @@
+"""Pip install pandas requests ucimlrepo pyspark scikit-learn joblib chromadb sentence-transformers streamlit"""
+
 """Step 1 - Ingest raw data from 4 sources (files, ARFF/CSV, REST API) and log provenance.
 Run from the project root:  python src/ingest.py
 """
