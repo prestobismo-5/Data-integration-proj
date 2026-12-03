@@ -8,7 +8,7 @@ import chromadb
 import pandas as pd
 from sentence_transformers import SentenceTransformer
 
-from src.common import CHROMA_PATH, DB_PATH, SEED, describe
+from common import CHROMA_PATH, DB_PATH, SEED, describe
 
 MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2"
 MAX_RECORDS_PER_SOURCE = 2000

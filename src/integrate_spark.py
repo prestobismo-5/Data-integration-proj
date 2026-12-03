@@ -10,7 +10,7 @@ import sqlite3
 import pandas as pd
 from pyspark.sql import SparkSession, functions as F
 
-from src.common import DB_PATH
+from common import DB_PATH
 
 RAW = "data/raw"
 TRANSFORM_VERSION = "v1"

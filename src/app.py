@@ -7,7 +7,7 @@ import pandas as pd
 import streamlit as st
 from sentence_transformers import SentenceTransformer
 
-from src.common import CHROMA_PATH, DB_PATH, describe
+from common import CHROMA_PATH, DB_PATH, describe
 
 st.set_page_config(page_title="Predictive Health Radar")
 st.title("Predictive Health Radar")
@@ -36,6 +36,9 @@ chol = c1.number_input("Total cholesterol (mg/dL)", 80, 400, 190)
 smoker = c2.selectbox("Ever smoked 100+ cigarettes?", ["No", "Yes"])
 
 if st.button("Assess risk"):
+    if dbp>=sbp:
+        st.error("Diastolic BP should be lower than systolic BP. Please check your inputs.")
+        st.stop()
     # Make the input row match the model's training columns.
     row = {"age": age, "sex": sex, "bmi": bmi, "systolic_bp": sbp, "diastolic_bp": dbp,
            "glucose_mgdl": glu, "cholesterol_mgdl": chol, "smoker": int(smoker == "Yes")}
@@ -45,7 +48,7 @@ if st.button("Assess risk"):
     tier, advice = (("Low", "Keep up healthy habits and routine checkups.") if p < 0.2 else
                     ("Moderate", "Consider scheduling a checkup to discuss these numbers.") if p < 0.5 else
                     ("High", "Consider talking to a clinician soon. Seek urgent care for chest pain or severe symptoms."))
-    st.subheader(f"{tier} risk ({p:.0%})")
+    st.subheader(f"{tier} risk (model score: {p:.0%})")
     st.write(advice)
 
     # Search for patient descriptions that are close to this user's profile.
@@ -61,6 +64,13 @@ if st.button("Assess risk"):
                               "WHERE country='USA' AND (dim1 IS NULL OR dim1='SEX_BTSX') "
                               "ORDER BY year DESC", con).drop_duplicates("indicator_code")
         st.markdown("**US population context (WHO GHO)**")
-        st.dataframe(who)
+        LABELS = { 
+                "NCD_BMI_30A": "Obesity prevalence",
+                "NCD_GLUC_04": "Raised blood glucose",
+                "NCD_HYP_PREVALENCE_A": "Hypertension prevalence"
+                }
+        who["indicator"] = who["indicator_code"].map(LABELS)
+        who["value"] = who["value"].round(2)
+        st.dataframe(who[["indicator", "year", "value"]], hide_index=True)
     except Exception:
         pass

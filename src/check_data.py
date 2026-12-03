@@ -26,7 +26,7 @@ import sys
 
 import pandas as pd
 
-from src.common import DB_PATH
+from common import DB_PATH
 
 # --------------------------------------------------------------------------
 # Expectations (edit these if you change the pipeline)

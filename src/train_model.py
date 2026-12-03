@@ -11,7 +11,7 @@ from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.metrics import brier_score_loss, roc_auc_score
 from sklearn.model_selection import train_test_split
 
-from src.common import DB_PATH, FEATURES, SEED
+from common import DB_PATH, FEATURES, SEED
 
 
 def load_patient_data():
