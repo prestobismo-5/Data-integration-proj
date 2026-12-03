@@ -1,13 +1,11 @@
 """Step 5 - Streamlit app.  Run:  streamlit run src/app.py"""
 import sqlite3
 
-import chromadb
 import joblib
 import pandas as pd
 import streamlit as st
-from sentence_transformers import SentenceTransformer
 
-from common import CHROMA_PATH, DB_PATH, describe
+from common import DB_PATH
 
 st.set_page_config(page_title="Predictive Health Radar")
 st.title("Predictive Health Radar")
@@ -18,11 +16,10 @@ st.caption("Educational early-warning demo for metabolic/cardiovascular risk. No
 def load():
     # Load these large resources once instead of reloading on every app update.
     bundle = joblib.load("data/model.joblib")
-    coll = chromadb.PersistentClient(path=CHROMA_PATH).get_collection("patients")
-    return bundle, coll, SentenceTransformer("sentence-transformers/all-MiniLM-L6-v2")
+    return bundle
 
 
-bundle, coll, embedder = load()
+bundle = load()
 
 # Collect measurements from the user.
 c1, c2 = st.columns(2)
@@ -51,11 +48,40 @@ if st.button("Assess risk"):
     st.subheader(f"{tier} risk (model score: {p:.0%})")
     st.write(advice)
 
-    # Search for patient descriptions that are close to this user's profile.
-    res = coll.query(query_embeddings=embedder.encode([describe(row)]).tolist(), n_results=5)
-    st.markdown("**Similar profiles in the integrated data**")
-    for doc, meta in zip(res["documents"][0], res["metadatas"][0]):
-        st.write(f"- {doc}  _(source: {meta['source']}, at-risk label: {meta['risk_label']})_")
+    # Find profiles by numeric distance across measurements present in both rows.
+    # Normalize by plausible clinical ranges so larger raw units do not dominate.
+    numeric_ranges = {
+        "age": (18, 100), "bmi": (12, 60), "systolic_bp": (80, 220),
+        "diastolic_bp": (40, 140), "glucose_mgdl": (50, 400),
+        "cholesterol_mgdl": (80, 400),
+    }
+    with sqlite3.connect(DB_PATH) as con:
+        patients = pd.read_sql(
+            "SELECT record_id, source_dataset, risk_label, age, bmi, systolic_bp, "
+            "diastolic_bp, glucose_mgdl, cholesterol_mgdl "
+            "FROM patient_record WHERE risk_label IS NOT NULL", con
+        )
+
+    distances = []
+    for patient in patients.to_dict("records"):
+        deltas = []
+        for name, (low, high) in numeric_ranges.items():
+            if pd.notna(patient[name]):
+                deltas.append((float(row[name]) - float(patient[name])) / (high - low))
+        if deltas:
+            mean_squared_distance = sum(delta * delta for delta in deltas) / len(deltas)
+            distances.append((mean_squared_distance, len(deltas), patient))
+
+    distances.sort(key=lambda item: (item[0], -item[1]))
+    st.markdown("**Numerically nearest profiles in the integrated data**")
+    for distance, compared_count, patient in distances[:5]:
+        values = [f"{name} {float(patient[name]):.1f}" for name in numeric_ranges
+                  if pd.notna(patient[name])]
+        st.write(
+            f"- {', '.join(values)} _(source: {patient['source_dataset']}; "
+            f"at-risk label: {int(patient['risk_label'])}; "
+            f"{compared_count} measurements compared; normalized distance: {distance ** 0.5:.3f})_"
+        )
 
     # Show recent US WHO indicators as population context.
     try:
