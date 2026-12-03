@@ -1,4 +1,5 @@
 """Step 5 - Streamlit app.  Run:  streamlit run src/app.py"""
+import json
 import sqlite3
 
 import joblib
@@ -16,10 +17,15 @@ st.caption("Educational early-warning demo for metabolic/cardiovascular risk. No
 def load():
     # Load these large resources once instead of reloading on every app update.
     bundle = joblib.load("data/model.joblib")
-    return bundle
+    try:
+        with open("data/metrics.json", encoding="utf-8") as metrics_file:
+            metrics = json.load(metrics_file)
+    except (OSError, json.JSONDecodeError):
+        metrics = None
+    return bundle, metrics
 
 
-bundle = load()
+bundle, metrics = load()
 
 # Collect measurements from the user.
 c1, c2 = st.columns(2)
@@ -40,13 +46,39 @@ if st.button("Assess risk"):
     row = {"age": age, "sex": sex, "bmi": bmi, "systolic_bp": sbp, "diastolic_bp": dbp,
            "glucose_mgdl": glu, "cholesterol_mgdl": chol, "smoker": int(smoker == "Yes")}
     X = pd.DataFrame([{**row, "sex_m": float(sex == "M")}])[bundle["features"]]
-    # Predict a probability, then display a simple risk category.
+    # This score predicts the mixed training label, not a future clinical outcome.
     p = float(bundle["model"].predict_proba(X)[0, 1])
-    tier, advice = (("Low", "Keep up healthy habits and routine checkups.") if p < 0.2 else
-                    ("Moderate", "Consider scheduling a checkup to discuss these numbers.") if p < 0.5 else
-                    ("High", "Consider talking to a clinician soon. Seek urgent care for chest pain or severe symptoms."))
-    st.subheader(f"{tier} risk (model score: {p:.0%})")
-    st.write(advice)
+    st.subheader(f"Estimated chance of a positive training label: {p:.0%}")
+    st.info(
+        "This educational estimate is based on datasets with different label "
+        "definitions. It is not a calibrated personal medical risk or a prediction "
+        "of future disease. Do not use it to make health decisions."
+    )
+
+    if metrics:
+        overall = metrics.get("overall", {})
+        with st.expander("How the model performed on held-out data"):
+            if overall:
+                st.write(
+                    f"Pooled validation: {overall.get('n', '?')} records; "
+                    f"AUC {overall.get('auc', float('nan')):.3f}; "
+                    f"Brier score {overall.get('brier', float('nan')):.3f}."
+                )
+            source_metrics = [
+                item for item in metrics.get("groups", [])
+                if item.get("attribute") == "source_dataset"
+            ]
+            if source_metrics:
+                st.caption(
+                    "Performance differs by source, and each source defines its "
+                    "label differently. These results do not validate an individual prediction."
+                )
+                source_table = pd.DataFrame(source_metrics).rename(columns={
+                    "group": "Dataset", "n": "Records", "auc": "AUC",
+                    "actual_rate": "Observed positive-label rate",
+                    "mean_predicted": "Mean model score",
+                })
+                st.dataframe(source_table.drop(columns="attribute"), hide_index=True)
 
     # Find profiles by numeric distance across measurements present in both rows.
     # Normalize by plausible clinical ranges so larger raw units do not dominate.
@@ -62,26 +94,41 @@ if st.button("Assess risk"):
             "FROM patient_record WHERE risk_label IS NOT NULL", con
         )
 
+    MIN_SHARED_MEASUREMENTS = 4
     distances = []
     for patient in patients.to_dict("records"):
         deltas = []
+        matched = []
         for name, (low, high) in numeric_ranges.items():
             if pd.notna(patient[name]):
                 deltas.append((float(row[name]) - float(patient[name])) / (high - low))
-        if deltas:
+                matched.append(name)
+        # Avoid ranking records whose apparent closeness is based on only age or
+        # a small subset of the entered measurements.
+        if len(deltas) >= MIN_SHARED_MEASUREMENTS:
             mean_squared_distance = sum(delta * delta for delta in deltas) / len(deltas)
-            distances.append((mean_squared_distance, len(deltas), patient))
+            distances.append((mean_squared_distance, len(deltas), matched, patient))
 
     distances.sort(key=lambda item: (item[0], -item[1]))
-    st.markdown("**Numerically nearest profiles in the integrated data**")
-    for distance, compared_count, patient in distances[:5]:
-        values = [f"{name} {float(patient[name]):.1f}" for name in numeric_ranges
-                  if pd.notna(patient[name])]
-        st.write(
-            f"- {', '.join(values)} _(source: {patient['source_dataset']}; "
-            f"at-risk label: {int(patient['risk_label'])}; "
-            f"{compared_count} measurements compared; normalized distance: {distance ** 0.5:.3f})_"
-        )
+    st.markdown("**Closest numeric profiles in the integrated data**")
+    st.caption(
+        f"Each result compares at least {MIN_SHARED_MEASUREMENTS} shared measurements. "
+        "These are records from different studies with different outcome definitions, "
+        "not clinical analogs or recommendations."
+    )
+    if not distances:
+        st.info("No records had enough shared measurements for a meaningful comparison.")
+    else:
+        result_rows = []
+        for distance, compared_count, matched, patient in distances[:5]:
+            result_rows.append({
+                "Dataset": patient["source_dataset"],
+                "Measurements compared": ", ".join(matched),
+                "Shared count": compared_count,
+                "Normalized distance (lower is closer)": round(distance ** 0.5, 3),
+                "Study label": "Positive" if int(patient["risk_label"]) else "Negative",
+            })
+        st.dataframe(pd.DataFrame(result_rows), hide_index=True, use_container_width=True)
 
     # Show recent US WHO indicators as population context.
     try:
