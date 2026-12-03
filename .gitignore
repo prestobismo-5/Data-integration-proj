@@ -1,0 +1,12 @@
+# Generated data (raw downloads, database, model, vector index)
+data/
+
+# Python virtual environment
+.venv/
+
+# Python cache files
+__pycache__/
+*.pyc
+
+# OS files
+.DS_Store
